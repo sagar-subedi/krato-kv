@@ -1,14 +1,16 @@
-// Command dashboard serves the Krato course progress UI: a local web app that shows every stage's
+// Command dashboard serves the Krato course progress UI: a React app that shows every stage's
 // lock/pass/fail status, renders the current stage's instructions, runs its tests on demand, and
-// auto-unlocks the next stage on a pass. It is stdlib-only and embeds its single-page UI, so it
-// runs with just `go run .` — no Node build step.
+// auto-unlocks the next stage on a pass.
 //
-//	cd course/dashboard && go run .          # http://localhost:7777
+// The UI is a Vite/React app under web/. Build it once (npm install && npm run build) and this
+// server serves the static bundle from web/dist; `make -C course dashboard` does both for you.
+//
+//	cd course/dashboard && go run .          # http://localhost:7777 (expects web/dist built)
 //	DASHBOARD_PORT=8888 go run .
 package main
 
 import (
-	_ "embed"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -17,40 +19,79 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"krato-course/internal/coursekit"
 )
 
-//go:embed web/index.html
-var indexHTML []byte
+// runTimeout bounds a single tester invocation so the UI can never hang indefinitely on a stuck
+// node or a slow compile.
+const runTimeout = 3 * time.Minute
 
 func main() {
 	port := envOr("DASHBOARD_PORT", "7777")
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", handleIndex)
 	mux.HandleFunc("/api/state", handleState)
 	mux.HandleFunc("/api/stage/", handleStage) // /api/stage/{slug}
 	mux.HandleFunc("/api/run/", handleRun)     // POST /api/run/{slug}
+	mux.HandleFunc("/", handleStatic)          // React SPA (web/dist)
 
 	addr := ":" + port
 	log.Printf("Krato course dashboard → http://localhost:%s", port)
 	log.Printf("testing attempt: %s", attemptDirOrDefault())
+	if !distExists() {
+		log.Printf("WARNING: web/dist not found — build the UI with `npm install && npm run build` "+
+			"in %s (or run `make -C course dashboard`).", webDir())
+	}
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+// --- static SPA serving ----------------------------------------------------
+
+func webDir() string {
+	dir, _ := coursekit.CourseDir()
+	return filepath.Join(dir, "dashboard", "web")
+}
+func distDir() string  { return filepath.Join(webDir(), "dist") }
+func distExists() bool { _, err := os.Stat(filepath.Join(distDir(), "index.html")); return err == nil }
+
+// handleStatic serves the built React bundle with SPA fallback: real files are served directly,
+// any other path returns index.html so client-side routing works.
+func handleStatic(w http.ResponseWriter, r *http.Request) {
+	if !distExists() {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8">
+<body style="font-family:sans-serif;background:#09090b;color:#fafafa;padding:40px">
+<h2>Dashboard UI not built</h2>
+<p>Build it once:</p>
+<pre style="background:#18181b;padding:12px;border-radius:8px">cd %s
+npm install && npm run build</pre>
+<p>or just run <code>make -C course dashboard</code>, then reload.</p>`, webDir())
+		return
+	}
+	clean := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	if clean == "." || clean == "" {
+		http.ServeFile(w, r, filepath.Join(distDir(), "index.html"))
+		return
+	}
+	target := filepath.Join(distDir(), clean)
+	// Prevent path traversal escaping dist.
+	if !strings.HasPrefix(target, distDir()) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(indexHTML)
+	if fi, err := os.Stat(target); err == nil && !fi.IsDir() {
+		http.ServeFile(w, r, target)
+		return
+	}
+	http.ServeFile(w, r, filepath.Join(distDir(), "index.html"))
 }
 
-// stageView is one row in the dashboard's stage list.
+// --- JSON API --------------------------------------------------------------
+
 type stageView struct {
 	Slug       string `json:"slug"`
 	Name       string `json:"name"`
@@ -68,7 +109,7 @@ func handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	prog, _ := coursekit.LoadProgress()
 
-	var stages []stageView
+	stages := make([]stageView, 0, len(m.Stages))
 	passed := 0
 	for _, s := range m.Stages {
 		st := prog.EffectiveStatus(m, s.Slug)
@@ -125,13 +166,23 @@ func handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx, cancel := context.WithTimeout(r.Context(), runTimeout)
+	defer cancel()
+
 	// Shell out to the tester; it writes progress.json and prints the JSON Result on stdout.
-	cmd := exec.Command("go", "run", ".", "--stage", slug, "--json")
+	cmd := exec.CommandContext(ctx, "go", "run", ".", "--stage", slug, "--json")
 	cmd.Dir = filepath.Join(dir, "tester")
 	cmd.Env = append(os.Environ(), "KRATO_ATTEMPT="+attemptDirOrDefault())
 	out, runErr := cmd.Output()
 
-	// The tester exits non-zero on a failing stage; that's expected, parse stdout anyway.
+	if ctx.Err() == context.DeadlineExceeded {
+		writeJSON(w, coursekit.Result{Stage: slug, Passed: false,
+			Assertions: []coursekit.Assertion{{Name: "timeout", Passed: false,
+				Detail: fmt.Sprintf("tester exceeded %s and was aborted", runTimeout)}}})
+		return
+	}
+
+	// The tester exits non-zero on a failing stage; that's expected — parse stdout anyway.
 	var res coursekit.Result
 	if jsonErr := json.Unmarshal(out, &res); jsonErr != nil {
 		stderr := ""

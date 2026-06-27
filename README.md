@@ -41,6 +41,7 @@ cp -r course/starter-templates/go ~/krato-attempt && cd ~/krato-attempt
 git init && git add -A && git commit -m "init"
 
 # 2. Open the progress dashboard (from the krato repo root)
+#    First run builds the React UI (npm install + vite build), then serves it.
 make -C course dashboard          # serves http://localhost:7777
 
 # 3. Implement the current stage, then run its tests
@@ -60,21 +61,22 @@ automatically. The dashboard reflects CLI runs on refresh.
 ## Prerequisites
 
 - Go 1.25+
+- Node 22+ (for the progress dashboard UI, and for the optional `dashboard` *extension*)
 - `protoc` + `protoc-gen-go` / `protoc-gen-go-grpc` (only needed from the `inter-node-rpc`
   extension onward)
-- Node 22+ (only needed for the optional `dashboard` extension)
 
 ---
 
 ## Verifying the course itself (for authors)
 
-The course infrastructure is plain Go (stdlib-only) and the progress dashboard needs **no Node
-build** — it serves an embedded single-page UI. To sanity-check everything against the finished
+The tester is plain Go (stdlib-only). The progress dashboard is a React/Vite app (`dashboard/web`)
+served as a static bundle by `dashboard/server.go`. To sanity-check everything against the finished
 Krato (the "golden" solution):
 
 ```bash
 make -C course lint-definition     # manifest ↔ stage tree ↔ extensions are consistent
-( cd course && go vet ./... )      # tooling compiles
+( cd course && go vet ./... )      # Go tooling compiles
+( cd course/dashboard/web && npm install && npm run build )   # UI type-checks + bundles
 make -C course verify              # runs the implemented testers against the repo root
 ```
 

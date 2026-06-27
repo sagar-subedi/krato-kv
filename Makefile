@@ -6,18 +6,32 @@
 KRATO_ATTEMPT ?= ..
 DASHBOARD_PORT ?= 7777
 
-.PHONY: help dashboard test test-all verify lint-definition
+.PHONY: help dashboard dashboard-ui dashboard-dev test test-all verify lint-definition
 
 help:
 	@echo "Targets:"
-	@echo "  make -C course dashboard               # serve the progress UI on :$(DASHBOARD_PORT)"
+	@echo "  make -C course dashboard               # build UI (if needed) + serve on :$(DASHBOARD_PORT)"
+	@echo "  make -C course dashboard-ui            # (re)build just the React UI bundle"
+	@echo "  make -C course dashboard-dev           # run Vite dev server (hot reload) — also run dashboard"
 	@echo "  make -C course test STAGE=b1-boot-server   # run one stage's tester"
 	@echo "  make -C course verify                  # run the implemented testers against the golden repo"
 	@echo "  make -C course lint-definition         # validate course-definition.yaml"
 
-# Launch the progress dashboard web server.
-dashboard:
+# Build the React UI bundle into dashboard/web/dist (only if missing; use dashboard-ui to force).
+dashboard/web/dist/index.html:
+	cd dashboard/web && npm install && npm run build
+
+dashboard-ui:
+	cd dashboard/web && npm install && npm run build
+
+# Build the UI if needed, then launch the progress dashboard server.
+dashboard: dashboard/web/dist/index.html
 	cd dashboard && KRATO_ATTEMPT=$(KRATO_ATTEMPT) DASHBOARD_PORT=$(DASHBOARD_PORT) go run .
+
+# Vite dev server with hot reload (proxies /api to the dashboard server on :$(DASHBOARD_PORT),
+# so run `make dashboard` in another terminal too).
+dashboard-dev:
+	cd dashboard/web && npm install && npm run dev
 
 # Run a single stage's tester. Usage: make -C course test STAGE=<slug>
 test:
