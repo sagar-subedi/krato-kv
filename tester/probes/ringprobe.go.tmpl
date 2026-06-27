@@ -1,0 +1,73 @@
+// ringprobe is copied into the learner's module (as cmd/ringprobe/main.go) by the R1/R2 testers,
+// built, and run. It imports the attempt's ring package and prints JSON the tester parses.
+//
+// Adjust the import path if the attempt's module path differs from "krato".
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+
+	"krato/internal/ring"
+)
+
+func main() {
+	hr := ring.NewHashRing(150)
+	args := os.Args[1:]
+	out := map[string]any{}
+
+	i := 0
+	for i < len(args) {
+		switch args[i] {
+		case "add":
+			i++
+			for i < len(args) && !isCmd(args[i]) {
+				hr.AddNode(ring.Node{ID: args[i], Address: args[i] + ":9090"})
+				i++
+			}
+		case "remove":
+			i++
+			hr.RemoveNode(args[i])
+			i++
+		case "owner":
+			n, ok := hr.GetNode(args[i+1])
+			out = map[string]any{"key": args[i+1], "owner": n.ID, "found": ok}
+			i += 2
+		case "replicas":
+			cnt, _ := strconv.Atoi(args[i+2])
+			ns := hr.GetNodes(args[i+1], cnt)
+			ids := []string{}
+			for _, n := range ns {
+				ids = append(ids, n.ID)
+			}
+			out = map[string]any{"key": args[i+1], "replicas": ids}
+			i += 3
+		case "distribution":
+			cnt, _ := strconv.Atoi(args[i+1])
+			dist := map[string]int{}
+			for k := 0; k < cnt; k++ {
+				n, _ := hr.GetNode("k" + strconv.Itoa(k))
+				dist[n.ID]++
+			}
+			out = map[string]any{"distribution": dist}
+			i += 2
+		default:
+			i++
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	if err := enc.Encode(out); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func isCmd(s string) bool {
+	switch s {
+	case "add", "remove", "owner", "replicas", "distribution":
+		return true
+	}
+	return false
+}

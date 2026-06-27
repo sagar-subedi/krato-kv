@@ -1,0 +1,12 @@
+# Local progress state written by the tester / dashboard. Never commit.
+.krato-course/
+progress.json
+
+# Built dashboard assets
+dashboard/web/dist/
+dashboard/web/node_modules/
+
+# Scratch build output from test runs
+/tmp-attempt/
+*.db
+*.wal

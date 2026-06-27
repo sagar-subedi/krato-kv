@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Krato · Course Progress</title>
+<style>
+  :root {
+    --bg:#09090b; --surface:#121217; --board:#18181b; --border:#27272a;
+    --primary:#3b82f6; --secondary:#10b981; --accent:#f59e0b; --error:#ef4444;
+    --text:#fafafa; --dim:#71717a;
+    --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:'Inter',system-ui,-apple-system,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans);
+         font-size:14px; line-height:1.55; }
+  header { display:flex; align-items:center; gap:16px; padding:14px 22px;
+           border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:15px; margin:0; letter-spacing:.3px; font-weight:600; }
+  header .dot { width:10px; height:10px; border-radius:50%; background:var(--primary); box-shadow:0 0 10px var(--primary); }
+  .progress-wrap { margin-left:auto; display:flex; align-items:center; gap:12px; color:var(--dim); font-size:12px; }
+  .bar { width:200px; height:6px; border-radius:3px; background:var(--board); overflow:hidden; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg,var(--primary),var(--secondary)); }
+  .layout { display:grid; grid-template-columns:330px 1fr; height:calc(100vh - 53px); }
+  .rail { border-right:1px solid var(--border); overflow-y:auto; padding:10px 0; background:var(--surface); }
+  .ext { padding:14px 18px 6px; font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .stage { display:flex; align-items:center; gap:10px; padding:9px 18px; cursor:pointer; border-left:3px solid transparent; }
+  .stage:hover { background:var(--board); }
+  .stage.active { background:var(--board); border-left-color:var(--primary); }
+  .stage .name { flex:1; font-size:13px; }
+  .stage.locked { opacity:.45; }
+  .pill { font-size:10px; padding:2px 7px; border-radius:999px; font-family:var(--mono); white-space:nowrap; }
+  .pill.passed { background:rgba(16,185,129,.15); color:var(--secondary); }
+  .pill.failed { background:rgba(239,68,68,.15); color:var(--error); }
+  .pill.available { background:rgba(59,130,246,.15); color:var(--primary); }
+  .pill.locked { background:var(--board); color:var(--dim); }
+  .main { overflow-y:auto; padding:28px 36px; max-width:900px; }
+  .toolbar { display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+  .toolbar .diff { font-family:var(--mono); font-size:11px; color:var(--dim); border:1px solid var(--border); padding:2px 8px; border-radius:6px; }
+  button.run { background:var(--primary); color:#fff; border:none; padding:9px 18px; border-radius:8px;
+               font-weight:600; cursor:pointer; font-size:13px; }
+  button.run:hover { filter:brightness(1.1); }
+  button.run:disabled { opacity:.5; cursor:not-allowed; }
+  .tabs { display:flex; gap:6px; margin:8px 0 16px; border-bottom:1px solid var(--border); }
+  .tab { padding:8px 14px; cursor:pointer; color:var(--dim); font-size:13px; border-bottom:2px solid transparent; }
+  .tab.active { color:var(--text); border-bottom-color:var(--primary); }
+  .md h1 { font-size:24px; margin:.2em 0 .5em; }
+  .md h2 { font-size:18px; margin:1.2em 0 .4em; }
+  .md h3 { font-size:15px; margin:1em 0 .3em; color:var(--accent); }
+  .md code { font-family:var(--mono); background:var(--board); padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  .md pre { background:var(--board); border:1px solid var(--border); padding:12px 14px; border-radius:8px; overflow-x:auto; }
+  .md pre code { background:none; padding:0; }
+  .md blockquote { border-left:3px solid var(--accent); margin:.8em 0; padding:.2em 14px; color:#d4d4d8; background:rgba(245,158,11,.06); }
+  .md table { border-collapse:collapse; margin:.6em 0; font-size:13px; }
+  .md th,.md td { border:1px solid var(--border); padding:5px 10px; text-align:left; }
+  .md a { color:var(--primary); }
+  .results { margin-top:18px; }
+  .res-head { font-weight:600; margin-bottom:8px; }
+  .assert { display:flex; gap:9px; padding:5px 0; font-family:var(--mono); font-size:12.5px; align-items:baseline; }
+  .assert .mark.ok { color:var(--secondary); }
+  .assert .mark.no { color:var(--error); }
+  .assert .detail { color:var(--dim); }
+  .logs { margin-top:14px; background:var(--board); border:1px solid var(--border); border-radius:8px;
+          padding:12px; font-family:var(--mono); font-size:11.5px; white-space:pre-wrap; color:#a1a1aa; max-height:320px; overflow:auto; }
+  .empty { color:var(--dim); margin-top:40px; }
+  .spin { display:inline-block; width:13px; height:13px; border:2px solid rgba(255,255,255,.3);
+          border-top-color:#fff; border-radius:50%; animation:s .7s linear infinite; vertical-align:-2px; }
+  @keyframes s { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <h1>KRATO · Build Your Own Distributed KV</h1>
+  <div class="progress-wrap">
+    <span id="attempt"></span>
+    <span id="count">– / –</span>
+    <div class="bar"><i id="barfill" style="width:0%"></i></div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="rail" id="rail"></nav>
+  <main class="main" id="main">
+    <p class="empty">Select a stage from the left to view its instructions.</p>
+  </main>
+</div>
+
+<script>
+let STATE = null;
+let SELECTED = null;
+let TAB = 'description';
+
+async function loadState() {
+  STATE = await (await fetch('/api/state')).json();
+  document.getElementById('count').textContent = STATE.passed + ' / ' + STATE.total;
+  document.getElementById('barfill').style.width = (STATE.total ? (100*STATE.passed/STATE.total) : 0) + '%';
+  document.getElementById('attempt').textContent = (STATE.attempt||'').split(/[\\/]/).pop();
+  renderRail();
+  if (!SELECTED) SELECTED = STATE.current || (STATE.stages[0] && STATE.stages[0].slug);
+  if (SELECTED) selectStage(SELECTED);
+}
+
+function renderRail() {
+  const rail = document.getElementById('rail');
+  rail.innerHTML = '';
+  let lastExt = '___';
+  for (const s of STATE.stages) {
+    if (s.ext_name !== lastExt) {
+      lastExt = s.ext_name;
+      const h = document.createElement('div');
+      h.className = 'ext';
+      h.textContent = s.extension ? s.ext_name : 'Base · Single-Node Store';
+      rail.appendChild(h);
+    }
+    const el = document.createElement('div');
+    el.className = 'stage ' + (s.status==='locked'?'locked':'') + (s.slug===SELECTED?' active':'');
+    el.innerHTML = `<span class="name">${s.name}</span><span class="pill ${s.status}">${s.status}</span>`;
+    el.onclick = () => selectStage(s.slug);
+    rail.appendChild(el);
+  }
+}
+
+async function selectStage(slug) {
+  SELECTED = slug;
+  renderRail();
+  const data = await (await fetch('/api/stage/' + slug)).json();
+  const stage = STATE.stages.find(s => s.slug === slug) || {};
+  const main = document.getElementById('main');
+  main.innerHTML = `
+    <div class="toolbar">
+      <span class="pill ${data.status}">${data.status}</span>
+      <span class="diff">${stage.difficulty||''}</span>
+      <button class="run" id="runbtn" ${data.status==='locked'?'disabled title="Pass earlier stages first"':''}>Run tests</button>
+    </div>
+    <div class="tabs">
+      <div class="tab ${TAB==='description'?'active':''}" data-tab="description">Instructions</div>
+      <div class="tab ${TAB==='tests'?'active':''}" data-tab="tests">Test spec</div>
+    </div>
+    <div class="md" id="mdbody"></div>
+    <div class="results" id="results"></div>`;
+  document.getElementById('mdbody').innerHTML = md(TAB==='tests' ? data.tests : data.description);
+  for (const t of main.querySelectorAll('.tab')) t.onclick = () => { TAB = t.dataset.tab; selectStage(slug); };
+  const btn = document.getElementById('runbtn');
+  if (btn) btn.onclick = () => runTests(slug);
+  if (data.last_output) showResultsText(data.last_output);
+}
+
+async function runTests(slug) {
+  const btn = document.getElementById('runbtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Running…';
+  const res = await (await fetch('/api/run/' + slug, {method:'POST'})).json();
+  renderResults(res);
+  await loadState();           // refresh statuses + progress bar (auto-unlock reflected)
+  btn.disabled = false; btn.textContent = 'Run tests';
+}
+
+function renderResults(res) {
+  const box = document.getElementById('results');
+  if (!box) return;
+  if (res.skipped) {
+    box.innerHTML = `<div class="res-head" style="color:var(--accent)">Not yet automated</div>
+                     <div class="logs">${escapeHTML(res.logs||'')}</div>`;
+    return;
+  }
+  let html = `<div class="res-head" style="color:${res.passed?'var(--secondary)':'var(--error)'}">
+                ${res.passed?'✓ Passed':'✗ Failed'}</div>`;
+  for (const a of (res.assertions||[])) {
+    html += `<div class="assert"><span class="mark ${a.passed?'ok':'no'}">${a.passed?'✓':'✗'}</span>
+             <span>${escapeHTML(a.name)}</span>
+             ${a.detail?`<span class="detail">— ${escapeHTML(a.detail)}</span>`:''}</div>`;
+  }
+  if (res.logs) html += `<div class="logs">${escapeHTML(res.logs)}</div>`;
+  box.innerHTML = html;
+}
+
+function showResultsText(txt) {
+  const box = document.getElementById('results');
+  if (box) box.innerHTML = `<div class="res-head" style="color:var(--dim)">Last run</div><div class="logs">${escapeHTML(txt)}</div>`;
+}
+
+// --- tiny markdown renderer (headings, code, blockquote, tables, lists, inline) ---
+function md(src) {
+  if (!src) return '';
+  src = src.replace(/\r/g,'');
+  const lines = src.split('\n');
+  let out = '', i = 0;
+  function inline(s) {
+    return escapeHTML(s)
+      .replace(/`([^`]+)`/g,'<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g,'<a href="$2" target="_blank">$1</a>');
+  }
+  while (i < lines.length) {
+    let line = lines[i];
+    if (line.startsWith('```')) {
+      let code = ''; i++;
+      while (i < lines.length && !lines[i].startsWith('```')) { code += lines[i] + '\n'; i++; }
+      i++; out += '<pre><code>' + escapeHTML(code) + '</code></pre>'; continue;
+    }
+    if (line.startsWith('### ')) { out += '<h3>'+inline(line.slice(4))+'</h3>'; i++; continue; }
+    if (line.startsWith('## '))  { out += '<h2>'+inline(line.slice(3))+'</h2>'; i++; continue; }
+    if (line.startsWith('# '))   { out += '<h1>'+inline(line.slice(2))+'</h1>'; i++; continue; }
+    if (line.startsWith('> '))   {
+      let q=''; while (i<lines.length && lines[i].startsWith('>')) { q+=lines[i].replace(/^>\s?/,'')+' '; i++; }
+      out += '<blockquote>'+inline(q)+'</blockquote>'; continue;
+    }
+    if (line.includes('|') && i+1<lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i+1])) {
+      const rows=[]; while (i<lines.length && lines[i].includes('|')) { rows.push(lines[i]); i++; }
+      out += renderTable(rows, inline); continue;
+    }
+    if (/^[-*] /.test(line)) {
+      out += '<ul>';
+      while (i<lines.length && /^[-*] /.test(lines[i])) { out += '<li>'+inline(lines[i].slice(2))+'</li>'; i++; }
+      out += '</ul>'; continue;
+    }
+    if (/^\d+\. /.test(line)) {
+      out += '<ol>';
+      while (i<lines.length && /^\d+\. /.test(lines[i])) { out += '<li>'+inline(lines[i].replace(/^\d+\.\s/,''))+'</li>'; i++; }
+      out += '</ol>'; continue;
+    }
+    if (line.trim()==='') { i++; continue; }
+    let p=''; while (i<lines.length && lines[i].trim()!=='' && !/^[#>`|]|^[-*] |^\d+\. /.test(lines[i])) { p+=lines[i]+' '; i++; }
+    out += '<p>'+inline(p)+'</p>';
+  }
+  return out;
+}
+function renderTable(rows, inline) {
+  const cells = r => r.replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
+  let h = '<table><thead><tr>';
+  for (const c of cells(rows[0])) h += '<th>'+inline(c)+'</th>';
+  h += '</tr></thead><tbody>';
+  for (let r=2; r<rows.length; r++) { h+='<tr>'; for (const c of cells(rows[r])) h+='<td>'+inline(c)+'</td>'; h+='</tr>'; }
+  return h + '</tbody></table>';
+}
+function escapeHTML(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+loadState();
+setInterval(() => { if (document.visibilityState==='visible') loadState(); }, 8000);
+</script>
+</body>
+</html>

@@ -1,0 +1,284 @@
+# Krato — "Build Your Own Distributed Key-Value Store"
+#
+# CodeCrafters-style course definition. This manifest is the source of truth for the
+# course's structure: the ordered base stages and the named extensions that group the
+# advanced stages. The course/dashboard reads this file to render the stage tree, and the
+# course/tester reads it to know which stage tester to run and what the next stage is.
+#
+# Conventions (mirroring the real CodeCrafters format):
+#   - `slug`            : stable machine identifier (also the stages/<NN-slug> dir name)
+#   - `name`            : human title shown in the dashboard
+#   - `difficulty`      : very_easy | easy | medium | hard
+#   - `description_md`  : one-paragraph summary (full instructions live in stages/<slug>/description.md)
+#   - base `stages`     : the linear track everyone does first
+#   - `extensions`      : optional, independently-orderable tracks of advanced stages
+
+slug: "krato"
+name: "Build Your Own Distributed Key-Value Store"
+short_name: "Distributed KV"
+release_status: "live"
+language_slug: "go"
+go_version: "1.25"
+
+description_md: |
+  Build a production-shaped distributed key-value store in Go — the kind of system that
+  sits behind real infrastructure. You will start with a single durable node and grow it
+  into a 5-node cluster that survives machine failures.
+
+  Along the way you implement the load-bearing ideas of distributed systems: a write-ahead
+  log for crash recovery, a consistent hash ring for data placement, gRPC for node-to-node
+  communication, quorum reads/writes with vector clocks for conflict resolution, SWIM-style
+  gossip for membership and failure detection, anti-entropy repair, and a real-time
+  observability layer. The finished project is Krato.
+
+# ---------------------------------------------------------------------------
+# BASE STAGES — "Single-Node Store"
+# Outcome: a durable, restart-surviving single-node KV server with a CLI client.
+# The HTTP API contract defined here is the stable boundary every later stage builds behind.
+# ---------------------------------------------------------------------------
+stages:
+  - slug: "b1-boot-server"
+    name: "Boot the node"
+    difficulty: "very_easy"
+    description_md: |
+      Start an HTTP server that binds the configured port, logs with `slog`, responds to a
+      health check, and shuts down gracefully on SIGINT/SIGTERM.
+
+  - slug: "b2-get-set-mem"
+    name: "In-memory GET / SET / DELETE"
+    difficulty: "easy"
+    description_md: |
+      Implement the core KV contract — `PUT/GET/DELETE /keys/{key}` and the JSON
+      `/api/keys` endpoint — backed by an in-memory map. This is the external interface
+      the rest of the course fills in behind.
+
+  - slug: "b3-bbolt"
+    name: "Persist with bbolt"
+    difficulty: "easy"
+    description_md: |
+      Replace the in-memory map with a bbolt-backed `BoltStore` (a `krato_kv` bucket) so
+      values survive a restart. Hide it behind a `Store` interface for testability.
+
+  - slug: "b4-ttl"
+    name: "Key expiry (TTL)"
+    difficulty: "medium"
+    description_md: |
+      Add per-key TTL: an `X-TTL` write header, a `krato_ttl` bucket, lazy expiry on read,
+      and a background sweeper. (Improves on today's repo, where the HTTP layer ignores TTL.)
+
+  - slug: "b5-wal"
+    name: "Write-ahead log + recovery"
+    difficulty: "medium"
+    description_md: |
+      Put a write-ahead log in front of every mutation and replay it on startup. Wrap the
+      store + WAL in an `Engine`. Kill the process mid-write and prove no acknowledged write
+      is lost.
+
+  - slug: "b6-config-cli"
+    name: "Config + CLI client"
+    difficulty: "easy"
+    description_md: |
+      Load configuration from flags, `KRATO_*` env vars, and `krato.yaml` (Viper), and build
+      the `krato-cli` Cobra client with `get`, `set --ttl`, and `delete`.
+
+# ---------------------------------------------------------------------------
+# EXTENSIONS — advanced, independently-themed tracks.
+# ---------------------------------------------------------------------------
+extensions:
+  - slug: "consistent-hashing"
+    name: "Consistent Hashing"
+    description_md: |
+      Decide *which* node owns a key. Build a consistent hash ring with virtual nodes so the
+      cluster can grow and shrink while moving as few keys as possible.
+    stages:
+      - slug: "r1-hash-ring"
+        name: "The hash ring"
+        difficulty: "medium"
+        description_md: |
+          Implement an xxhash ring with 150 virtual nodes per physical node and
+          `AddNode` / `RemoveNode` / `GetNode(key)`.
+      - slug: "r2-replicas"
+        name: "Replica sets"
+        difficulty: "medium"
+        description_md: |
+          Walk the ring clockwise to return the N distinct replica nodes for a key, and expose
+          the ring snapshot at `GET /api/cluster/ring`.
+
+  - slug: "inter-node-rpc"
+    name: "Inter-Node RPC"
+    description_md: |
+      Let nodes talk to each other. Define a gRPC `NodeService` and a client wrapper so a node
+      can read and write on a peer's behalf.
+    stages:
+      - slug: "g1-proto-server"
+        name: "gRPC NodeService"
+        difficulty: "medium"
+        description_md: |
+          Define `proto/node.proto` and implement the server: `Get`, `Set`, `Delete`, `Keys`,
+          `Ping`, backed by your `Engine`.
+      - slug: "g2-client-peers"
+        name: "Peer client + composition root"
+        difficulty: "medium"
+        description_md: |
+          Build a gRPC client wrapper, connect to a static peer list, and introduce
+          `internal/node/app.go` as the single place that wires everything together.
+
+  - slug: "replication-quorum"
+    name: "Replication & Quorum"
+    description_md: |
+      Make data redundant and consistent. Replicate every key to N nodes and use quorum
+      reads/writes plus vector clocks to stay correct when nodes disagree.
+    stages:
+      - slug: "q1-vector-clocks"
+        name: "Vector clocks"
+        difficulty: "hard"
+        description_md: |
+          Implement `VectorClock` (`Increment` / `Merge` / `Compare`) and `VersionedValue`
+          encoding, then add `Engine.SetVersioned` with last-writer-wins-by-causality.
+      - slug: "q2-coord-write"
+        name: "Quorum write"
+        difficulty: "hard"
+        description_md: |
+          Build the coordinator's `Write`: fan a write out to all replicas concurrently and
+          succeed once a quorum acknowledges.
+      - slug: "q3-coord-read"
+        name: "Quorum read"
+        difficulty: "hard"
+        description_md: |
+          Build `Read`: query replicas concurrently, wait for a quorum, and resolve the winning
+          value using vector-clock comparison.
+      - slug: "q4-read-repair"
+        name: "Read repair"
+        difficulty: "medium"
+        description_md: |
+          After a read, asynchronously push the winning version to any replica that returned a
+          stale or missing value.
+      - slug: "q5-delete-tombstones"
+        name: "Deletes with tombstones"
+        difficulty: "hard"
+        description_md: |
+          Replace hard deletes with tombstone markers that replicate and resolve like any other
+          version, then garbage-collect them after a grace period. Fixes deleted-key
+          resurrection. (New design beyond today's repo.)
+      - slug: "q6-consistency-levels"
+        name: "Tunable consistency"
+        difficulty: "medium"
+        description_md: |
+          Support per-request `quorum` vs `async` consistency via the `X-Consistency` header /
+          `consistency` field.
+
+  - slug: "cluster-membership"
+    name: "Cluster Membership (Gossip)"
+    description_md: |
+      Discover peers and detect failures without a central registry, using a SWIM-style gossip
+      protocol over UDP.
+    stages:
+      - slug: "m1-gossip-transport"
+        name: "Gossip transport + join"
+        difficulty: "medium"
+        description_md: |
+          Open a UDP gossip socket, join the cluster via seed addresses, and maintain a member
+          table.
+      - slug: "m2-state-merge"
+        name: "State propagation"
+        difficulty: "hard"
+        description_md: |
+          Periodically gossip your member table to random peers and merge incoming state using
+          per-member generation numbers.
+      - slug: "m3-failure-detection"
+        name: "Failure detection"
+        difficulty: "hard"
+        description_md: |
+          Drive members through `alive → suspect → dead` based on how long since you last heard
+          from them.
+      - slug: "m4-dynamic-ring"
+        name: "Membership drives the ring"
+        difficulty: "medium"
+        description_md: |
+          Feed join/leave/death events into the hash ring so data placement tracks live
+          membership automatically.
+
+  - slug: "anti-entropy"
+    name: "Anti-Entropy"
+    description_md: |
+      Heal silent divergence between replicas in the background, independent of client traffic.
+    stages:
+      - slug: "a1-background-repair"
+        name: "Background repair loop"
+        difficulty: "medium"
+        description_md: |
+          Periodically scan local keys and push any version a replica is missing or behind on,
+          using vector clocks to avoid needless writes.
+
+  - slug: "observability"
+    name: "Observability & API"
+    description_md: |
+      See inside the cluster: a real-time event stream, metrics, the JSON dashboard API, and a
+      chaos switch to inject failures on demand.
+    stages:
+      - slug: "o1-event-bus"
+        name: "Event bus"
+        difficulty: "easy"
+        description_md: |
+          Build a pub/sub `EventBus` with a bounded history ring buffer; publish key ops, and
+          serve `GET /api/events/history`.
+      - slug: "o2-metrics"
+        name: "Metrics + Prometheus"
+        difficulty: "medium"
+        description_md: |
+          Record request latency, compute P50/P99 and throughput, and expose Prometheus
+          `/metrics`.
+      - slug: "o3-json-api"
+        name: "Dashboard JSON API"
+        difficulty: "easy"
+        description_md: |
+          Serve `GET /api/nodes`, `/api/cluster/keys`, and `/api/node/{id}` for the dashboard.
+      - slug: "o4-websocket"
+        name: "WebSocket event stream"
+        difficulty: "medium"
+        description_md: |
+          Stream live events to subscribers over `GET /ws` with keepalive pings and a documented
+          reconnect contract.
+      - slug: "o5-chaos"
+        name: "Chaos injection"
+        difficulty: "medium"
+        description_md: |
+          Add `GET/POST /api/chaos` to inject artificial latency or simulate a killed node, and
+          enforce it in the coordinator's hot path.
+
+  - slug: "production-hardening"
+    name: "Production Hardening"
+    description_md: |
+      Round off the rough edges that bite long-running clusters.
+    stages:
+      - slug: "h1-wal-compaction"
+        name: "Snapshot + WAL compaction"
+        difficulty: "hard"
+        description_md: |
+          Periodically snapshot state and truncate the WAL so the log stops growing without
+          bound.
+      - slug: "h2-tombstone-gc"
+        name: "Tombstone GC + hardening notes"
+        difficulty: "medium"
+        description_md: |
+          Finalize tombstone garbage collection and review remaining hardening (auth, snapshot
+          handoff on join).
+
+  - slug: "dashboard"
+    name: "Dashboard & AI (Bonus)"
+    description_md: |
+      Optional. Stand up Krato's React/D3 observability dashboard and the Gemini AI diagnostics
+      assistant. Starter code is provided — you wire it to your backend rather than designing UI.
+    stages:
+      - slug: "d1-dashboard-starter"
+        name: "Wire the dashboard"
+        difficulty: "easy"
+        description_md: |
+          Take the provided React/Vite/D3 starter, connect it to your `/ws` stream and JSON API,
+          and render the live hash ring.
+      - slug: "d2-ai-diagnostics"
+        name: "AI diagnostics"
+        difficulty: "medium"
+        description_md: |
+          Add the Gemini engine with `get_key` / `set_key` tool calls and stream responses to the
+          browser over SSE at `POST /api/ai/chat`.

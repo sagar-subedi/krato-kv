@@ -1,0 +1,55 @@
+{
+  "slug": "krato",
+  "name": "Build Your Own Distributed Key-Value Store",
+  "note": "Machine-readable mirror of course-definition.yaml, read by the tester and dashboard (keeps tooling stdlib-only). If you edit course-definition.yaml, update this file too; `make -C course lint-definition` checks they stay consistent.",
+  "stages": [
+    {"slug": "b1-boot-server",        "name": "Boot the node",                  "extension": "",                   "difficulty": "very_easy"},
+    {"slug": "b2-get-set-mem",        "name": "In-memory GET / SET / DELETE",   "extension": "",                   "difficulty": "easy"},
+    {"slug": "b3-bbolt",              "name": "Persist with bbolt",             "extension": "",                   "difficulty": "easy"},
+    {"slug": "b4-ttl",                "name": "Key expiry (TTL)",               "extension": "",                   "difficulty": "medium"},
+    {"slug": "b5-wal",                "name": "Write-ahead log + recovery",     "extension": "",                   "difficulty": "medium"},
+    {"slug": "b6-config-cli",         "name": "Config + CLI client",            "extension": "",                   "difficulty": "easy"},
+
+    {"slug": "r1-hash-ring",          "name": "The hash ring",                  "extension": "consistent-hashing", "difficulty": "medium"},
+    {"slug": "r2-replicas",           "name": "Replica sets",                   "extension": "consistent-hashing", "difficulty": "medium"},
+
+    {"slug": "g1-proto-server",       "name": "gRPC NodeService",               "extension": "inter-node-rpc",     "difficulty": "medium"},
+    {"slug": "g2-client-peers",       "name": "Peer client + composition root", "extension": "inter-node-rpc",     "difficulty": "medium"},
+
+    {"slug": "q1-vector-clocks",      "name": "Vector clocks",                  "extension": "replication-quorum", "difficulty": "hard"},
+    {"slug": "q2-coord-write",        "name": "Quorum write",                   "extension": "replication-quorum", "difficulty": "hard"},
+    {"slug": "q3-coord-read",         "name": "Quorum read",                    "extension": "replication-quorum", "difficulty": "hard"},
+    {"slug": "q4-read-repair",        "name": "Read repair",                    "extension": "replication-quorum", "difficulty": "medium"},
+    {"slug": "q5-delete-tombstones",  "name": "Deletes with tombstones",        "extension": "replication-quorum", "difficulty": "hard"},
+    {"slug": "q6-consistency-levels", "name": "Tunable consistency",            "extension": "replication-quorum", "difficulty": "medium"},
+
+    {"slug": "m1-gossip-transport",   "name": "Gossip transport + join",        "extension": "cluster-membership", "difficulty": "medium"},
+    {"slug": "m2-state-merge",        "name": "State propagation",              "extension": "cluster-membership", "difficulty": "hard"},
+    {"slug": "m3-failure-detection",  "name": "Failure detection",              "extension": "cluster-membership", "difficulty": "hard"},
+    {"slug": "m4-dynamic-ring",       "name": "Membership drives the ring",     "extension": "cluster-membership", "difficulty": "medium"},
+
+    {"slug": "a1-background-repair",  "name": "Background repair loop",         "extension": "anti-entropy",       "difficulty": "medium"},
+
+    {"slug": "o1-event-bus",          "name": "Event bus",                      "extension": "observability",      "difficulty": "easy"},
+    {"slug": "o2-metrics",            "name": "Metrics + Prometheus",           "extension": "observability",      "difficulty": "medium"},
+    {"slug": "o3-json-api",           "name": "Dashboard JSON API",             "extension": "observability",      "difficulty": "easy"},
+    {"slug": "o4-websocket",          "name": "WebSocket event stream",         "extension": "observability",      "difficulty": "medium"},
+    {"slug": "o5-chaos",              "name": "Chaos injection",                "extension": "observability",      "difficulty": "medium"},
+
+    {"slug": "h1-wal-compaction",     "name": "Snapshot + WAL compaction",      "extension": "production-hardening","difficulty": "hard"},
+    {"slug": "h2-tombstone-gc",       "name": "Tombstone GC + hardening notes", "extension": "production-hardening","difficulty": "medium"},
+
+    {"slug": "d1-dashboard-starter",  "name": "Wire the dashboard (Bonus)",     "extension": "dashboard",          "difficulty": "easy"},
+    {"slug": "d2-ai-diagnostics",     "name": "AI diagnostics (Bonus)",         "extension": "dashboard",          "difficulty": "medium"}
+  ],
+  "extensions": [
+    {"slug": "consistent-hashing",  "name": "Consistent Hashing"},
+    {"slug": "inter-node-rpc",      "name": "Inter-Node RPC"},
+    {"slug": "replication-quorum",  "name": "Replication & Quorum"},
+    {"slug": "cluster-membership",  "name": "Cluster Membership (Gossip)"},
+    {"slug": "anti-entropy",        "name": "Anti-Entropy"},
+    {"slug": "observability",       "name": "Observability & API"},
+    {"slug": "production-hardening","name": "Production Hardening"},
+    {"slug": "dashboard",           "name": "Dashboard & AI (Bonus)"}
+  ]
+}

@@ -1,0 +1,40 @@
+// vclockprobe is copied into the learner's module by the Q1 tester. It imports the attempt's store
+// package and prints vector-clock comparison/merge results as JSON.
+//
+// Adjust the import path if the attempt's module path differs from "krato".
+package main
+
+import (
+	"encoding/json"
+	"os"
+
+	"krato/internal/store"
+)
+
+func parse(s string) store.VectorClock {
+	vc := store.NewVectorClock()
+	_ = json.Unmarshal([]byte(s), &vc)
+	return vc
+}
+
+func main() {
+	args := os.Args[1:]
+	out := map[string]any{}
+	switch args[0] {
+	case "compare":
+		out["result"] = parse(args[1]).Compare(parse(args[2]))
+	case "merge":
+		a := parse(args[1])
+		a.Merge(parse(args[2]))
+		out = map[string]any{}
+		b, _ := json.Marshal(a)
+		_ = json.Unmarshal(b, &out)
+	case "encode":
+		enc, _ := store.EncodeVersionedValue([]byte(args[1]), parse(args[2]))
+		out["encoded"] = string(enc)
+	case "decode":
+		val, clk, err := store.DecodeVersionedValue([]byte(args[1]))
+		out = map[string]any{"value": string(val), "clock": clk, "err": err != nil}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(out)
+}

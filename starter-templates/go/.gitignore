@@ -1,0 +1,5 @@
+*.db
+*.wal
+/web/dist/
+/web/node_modules/
+krato.yaml
